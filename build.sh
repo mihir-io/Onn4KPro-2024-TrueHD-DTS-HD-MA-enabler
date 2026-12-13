@@ -16,7 +16,7 @@ javac --release 8 -d "$WORK/classes" src/SetParam.java
 cp "$WORK/classes.dex" "$PACKAGE/setparam.dex"
 
 VERSION=$(sed -n 's/^version=//p' module/module.prop)
-ARCHIVE=onn-truehd-dtshd-sna-$VERSION.zip
+ARCHIVE=onn-truehd-dtshd-$VERSION.zip
 (cd "$PACKAGE" && zip -qr9 "$WORK/$ARCHIVE" . -x '.*')
 mv "$WORK/$ARCHIVE" "$OUT/$ARCHIVE"
 echo "build/$ARCHIVE"

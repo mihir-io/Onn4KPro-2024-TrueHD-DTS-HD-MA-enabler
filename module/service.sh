@@ -23,6 +23,11 @@ set_bypass() {
     return 1
 }
 
+receiver_ready() {
+    grep -q '^DTS-HD,' "$HDMI_CAP" 2>/dev/null || return 1
+    [ "$DEVICE" = SNA ] || grep -q '^MAT,' "$HDMI_CAP" 2>/dev/null
+}
+
 if ! supported_device || ! supported_firmware ||
         [ "$(policy_hash "$POLICY")" != "$STOCK_SHA" ] ||
         [ "$(policy_hash "$PATCHED")" != "$PATCH_SHA" ]; then
@@ -32,15 +37,16 @@ fi
 
 while module_enabled && [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 3; done
 module_enabled || exit 0
-for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-    set_bypass && break
-    sleep 1
-done
+if [ "$DEVICE" = SNA ]; then
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        set_bypass && break
+        sleep 1
+    done
+fi
 
-# Apply the DTS-HD profile when the HDMI sink advertises the codec and no
-# player is active. This also handles a receiver that powers on after the onn.
+# Wait for the receiver and for playback to stop before restarting audio.
 while module_enabled; do
-    if grep -q '^DTS-HD,' "$HDMI_CAP" 2>/dev/null; then
+    if receiver_ready; then
         sessions=$(dumpsys -t 3 media_session 2>/dev/null)
         if [ -n "$sessions" ] && ! printf '%s\n' "$sessions" | grep -q 'PlaybackState {state=PLAYING'; then
             break
@@ -51,13 +57,13 @@ done
 module_enabled || exit 0
 
 if [ "$(policy_hash "$POLICY")" != "$STOCK_SHA" ]; then
-    log_status "Another overlay changed the audio policy before DTS-HD could be applied"
+    log_status "Another overlay changed the audio policy before the HDMI formats could be applied"
     exit 0
 fi
 
 previous_pid=$(pidof audioserver)
 if ! chcon u:object_r:vendor_configs_file:s0 "$PATCHED" || ! mount -o bind "$PATCHED" "$POLICY"; then
-    log_status "Unable to mount the DTS-HD audio policy"
+    log_status "Unable to mount the HDMI audio policy"
     exit 1
 fi
 
@@ -68,7 +74,7 @@ if setprop ctl.restart audioserver; then
         if [ -n "$current_pid" ] && [ "$current_pid" != "$previous_pid" ] &&
                 [ "$(service check media.audio_policy)" = 'Service media.audio_policy: found' ] &&
                 set_bypass; then
-            log_status "DTS-HD audio policy mounted and HDMI BYPASS restored"
+            log_status "HDMI audio policy mounted for $DEVICE and BYPASS restored"
             exit 0
         fi
     done
