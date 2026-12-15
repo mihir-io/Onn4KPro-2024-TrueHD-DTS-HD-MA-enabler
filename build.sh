@@ -11,9 +11,11 @@ PACKAGE=$WORK/package
 mkdir "$PACKAGE" "$WORK/classes"
 cp -R module/. "$PACKAGE/"
 
-javac --release 8 -d "$WORK/classes" src/SetParam.java
+javac --release 8 -d "$WORK/classes" src/SetParam.java src/ManualFormats.java
 "$SDK/build-tools/34.0.0/d8" --min-api 26 --output "$WORK" "$WORK/classes/SetParam.class"
 cp "$WORK/classes.dex" "$PACKAGE/setparam.dex"
+"$SDK/build-tools/34.0.0/d8" --min-api 26 --output "$WORK" "$WORK/classes/ManualFormats.class"
+cp "$WORK/classes.dex" "$PACKAGE/manual.dex"
 
 VERSION=$(sed -n 's/^version=//p' module/module.prop)
 ARCHIVE=onn-truehd-dtshd-$VERSION.zip

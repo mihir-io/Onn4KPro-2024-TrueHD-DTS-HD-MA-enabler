@@ -9,6 +9,8 @@ supported_device ||
 supported_firmware ||
     abort "! The Android and vendor builds must match stock onn URO4.260304.092 (16202347)."
 if [ "$DEVICE" = SNA ]; then
+    [ -s "$MODPATH/manual.dex" ] || abort "! Missing manual HDMI profile support."
+    set_perm "$MODPATH/manual.dex" 0 0 0444 || abort "! Could not prepare manual HDMI profiles."
     rm -f "$MODPATH/setparam.dex" || abort "! Could not discard the YOC audio helper."
     . "$MODPATH/native_auto.sh"
     . "$MODPATH/dts_hd.sh"
@@ -34,6 +36,16 @@ if [ "$DEVICE" = SNA ]; then
             add_jarvis_dts_hd_to_hal "$HAL_LIBRARY" "$patched_hal" ||
                 abort "! Could not add DTS-HD to the TrueHD HAL."
             ;;
+        "$HAL_DTS_V241_SHA")
+            verify_current_overlay "$HAL_LIBRARY" "$current/audio.primary.amlogic.so"
+            add_jarvis_hdmi_profiles "$HAL_LIBRARY" "$patched_hal" ||
+                abort "! Could not upgrade the HDMI capability checks."
+            ;;
+        "$HAL_DTS_V250_SHA")
+            verify_current_overlay "$HAL_LIBRARY" "$current/audio.primary.amlogic.so"
+            add_jarvis_multichannel_pcm "$HAL_LIBRARY" "$patched_hal" ||
+                abort "! Could not upgrade the multichannel PCM route."
+            ;;
         "$HAL_DTS_AUTO_SHA")
             verify_current_overlay "$HAL_LIBRARY" "$current/audio.primary.amlogic.so"
             cp "$HAL_LIBRARY" "$patched_hal" || abort "! Could not copy the native Auto HAL."
@@ -58,6 +70,7 @@ if [ "$DEVICE" = SNA ]; then
             abort "! Could not label the native Auto libraries."
     done
 else
+    rm -f "$MODPATH/manual.dex" || abort "! Could not discard the SNA profile helper."
     [ -s "$MODPATH/setparam.dex" ] || abort "! The YOC install requires the HDMI bypass helper."
     set_perm "$MODPATH/setparam.dex" 0 0 0644 ||
         abort "! Could not set permissions for the YOC bypass helper."
@@ -69,7 +82,7 @@ case "$active_hash" in
         patch_policy > "$MODPATH/audio_policy_configuration.xml" ||
             abort "! Could not prepare the audio policy."
         ;;
-    "$PATCH_SHA"|"${PREVIOUS_PATCH_SHA:-}")
+    "$PATCH_SHA"|"${V250_PATCH_SHA:-}"|"${STATIC_PATCH_SHA:-}"|"${PREVIOUS_PATCH_SHA:-}")
         # An upgrade may already have one of our matching policy files mounted.
         active_inode=$(stat -c '%d:%i' "$POLICY") || abort "! Could not identify the active audio policy."
         owned_overlay=false
@@ -81,7 +94,7 @@ case "$active_hash" in
                     cp "$current" "$MODPATH/audio_policy_configuration.xml" ||
                         abort "! Could not copy the existing module policy."
                 else
-                    patch_policy "$current" 1 > "$MODPATH/audio_policy_configuration.xml" ||
+                    patch_policy "$current" > "$MODPATH/audio_policy_configuration.xml" ||
                         abort "! Could not upgrade the existing HDMI audio policy."
                 fi
                 owned_overlay=true

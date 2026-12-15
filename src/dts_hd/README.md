@@ -29,6 +29,65 @@ Magisk installer uses the byte deltas in that script to generate these
 same files on the device.
 
 The HAL hook enables the new packetizer only for raw DTS-HD on an HDMI-only
-route in native Auto when the negotiated sink format is DTS-HD. The decoder
-uses the stock frame parser, emits an IEC type IV burst and supplies the
-same PCM timing buffer as the vendor passthrough path.
+route in native Auto (5) or Bypass (6) when the negotiated sink format and
+the output writer are both DTS-HD. The packetizer reads the current mode.
+It never changes it. The decoder uses the stock frame parser, emits an IEC
+type IV burst and supplies the same PCM timing buffer as the vendor
+passthrough path.
+
+## HDMI capability checks on SNA
+
+The tail of `update_hdmi_manual_sink_cap` uses `hal_manual_formats` to
+filter the actual DTS, DTS-HD and MAT descriptors using the saved Android
+selection. A TrueHD entry (14) or MAT entry (19) retains the HDMI MAT
+descriptor. The firmware used to check for 19 alone and could also create
+DTS descriptors for absent formats. The original AC-3, E-AC-3 and JOC
+handling runs before the replacement tail.
+
+In `get_hdmi_sink_cap_new`, `hal_dts_hd_available` accepts the software DTS
+path as well as the firmware's original path after a DTS-HD descriptor is
+found. `hal_missing_rates` handles the separate case where a requested
+descriptor is absent. It returns an empty sample-rate list for DTS, DTS-HD
+and MAT (including normalized TrueHD). Other formats keep the original
+fallback rates. This prevents a saved manual selection from creating a
+direct profile on a display that lacks the format.
+
+The installer first produces the verified v2.4.1 HAL and then applies
+`add_jarvis_hdmi_profiles`. A live upgrade from v2.4.1 uses the same
+second step after verifying ownership of the active overlay. Both paths
+must match the v2.5.0 HAL hash before applying `add_jarvis_multichannel_pcm`.
+A verified live v2.5.0 overlay can start at that final step. The DTS decoder is
+unchanged.
+
+## SNA multichannel PCM
+
+The Auto PCM route requires an HDMI-only device mask, PCM16 source and sink,
+more than two channels and a negotiated channel limit that fits the stream.
+Three checked Thumb sites implement the firmware's native PCM path.
+
+* `hal_pcm_route` selects the multichannel renderer after the firmware's
+  multichannel check in `is_bypass_dolbyms12`.
+* `hal_pcm_writer` preserves the channel limit and selects the PCM companion
+  writer to avoid an additional AC-3 output.
+* `hal_pcm_companion` configures the separate stereo DAC. Sending six channels
+  to this DAC caused continual hardware-open failures and invalid timestamps
+  even while HDMI carried correct 5.1 PCM.
+
+The two local mode comparisons do not write the device or stream mode.
+HDMI-only copies of the static MS12 and offload ports omit fixed AC-3, DD+
+and JOC profiles. Android's dynamic paths can still expose enabled formats.
+The SNA service sets the volatile Dolby decoder channel limit once at startup
+when PCM 5.1 is supported. After audio restarts, ManualFormats refreshes the HDMI profile cache by
+flipping and restoring the in-memory E-AC-3 flag. It also replays the
+manual format list in the vendor's Automatic and Manual output modes.
+It leaves the stored settings and Passthrough mode alone. No changes
+to Audio Bypass are needed.
+
+## Testing HDMI negotiation
+
+With Unicorn and pyelftools installed, run
+`python ../../tests/hdmi_formats.py hal_payload.elf` from this directory
+after linking. The test executes the compiled Thumb code across 128 manual
+format and sink combinations, 216 packetizer cases and 648 PCM cases.
+It stops before the original vendor callback. Use real HDMI hardware and
+receiver signal information to check actual playback.

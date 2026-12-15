@@ -2,7 +2,9 @@
 DTS_DECODER_LIBRARY=/vendor/lib/libamladecs.so
 DTS_DECODER_STOCK_SHA=ef4e85b35e7f52c087ac44dbe4efab93ccb1d8041a8408c9f46bd38248faac6b
 DTS_DECODER_AUTO_SHA=a707a556a77839874aea7d7f2361e8404e31d8a54f90fcd7ad42dbffcfe9316c
-HAL_DTS_AUTO_SHA=f4ec17829a1eedceed4716ef2402ca70d2fd09a634e136d815aee24d28dd23ab
+HAL_DTS_AUTO_SHA=175f0d7c681af551f138f1f24bd3264a361809d987b8bb6854e87bf459890ad7
+HAL_DTS_V250_SHA=d3fa0bb1dbb25c66db2c1fe1a1242303654bf5cf4b4f5c6e6cb30554bb7dfc29
+HAL_DTS_V241_SHA=f4ec17829a1eedceed4716ef2402ca70d2fd09a634e136d815aee24d28dd23ab
 
 apply_dts_hd_delta() {
     local input="$1" output="$2" source_sha="$3" target_sha="$4" offset bytes
@@ -16,7 +18,8 @@ apply_dts_hd_delta() {
 }
 
 add_jarvis_dts_hd_to_hal() {
-    apply_dts_hd_delta "$1" "$2" "$HAL_AUTO_SHA" "$HAL_DTS_AUTO_SHA" <<'PATCH'
+    local base="$2.v241"
+    apply_dts_hd_delta "$1" "$base" "$HAL_AUTO_SHA" "$HAL_DTS_V241_SHA" <<'PATCH' || return 1
 0x1c AJAS
 0x2c Cw==
 0x9e72c h/CZ/Q==
@@ -32,6 +35,31 @@ add_jarvis_dts_hd_to_hal() {
 0x1291f8 AAAAAAAAAAAt6Q9Q2fg4EbHxQG8j0dn4GBKx8UBvHtHZ+Ggh0vjEFsmxACPS+JQRBSkS0dL43BKx9YBvDdHS+GQTsfFAbwjR
 0x129240 0vhwE7HxQG8D0Zn4HBIBuQEjgPgmMr3oD1AItfb36OoIvQi1IGiAsdb4OBGx8UBvC9EpaLHxUG8H0WlogmiRQgPQ8/fO7AAg
 0x129288 IGAAKAi9
+PATCH
+    add_jarvis_hdmi_profiles "$base" "$2" || return 1
+    rm -f "$base"
+}
+
+# Extend the v2.4.1 packetizer gate to Bypass. The first three sites call
+# hal_manual_formats, hal_dts_hd_available and hal_missing_rates.
+add_jarvis_hdmi_profiles() {
+    local version250="$2.v250"
+    add_jarvis_v250_profiles "$1" "$version250" || return 1
+    add_jarvis_multichannel_pcm "$version250" "$2" || return 1
+    rm -f "$version250"
+}
+
+add_jarvis_v250_profiles() {
+    apply_dts_hd_delta "$1" "$2" "$HAL_DTS_V241_SHA" "$HAL_DTS_V250_SHA" <<'PATCH'
+0x86ccc n/D1+gC/
+0x87086 n/AS+Q==
+0x873e2 nvBV/w==
+0x9e72c h/Ca/Q==
+0x129150 DgMAAA4DAAA=
+0x129200 LekPUNn4OBGx8UBvJNHZ+BgSsfFAbx/R2fhoIdL4xBbRsQAj0viUEQU5ASkS2NL43BKx9YBvDdHS+GQTsfFAbwjR0vhwE7Hx
+0x129248 QG8D0Zn4HBIBuQEjgPgmMr3oD1AItfb36OoIvQi1IGiAsdb4OBGx8UBvC9EpaLHxUG8H0WlogmiRQgPQ8/fM7AAgIGAAKAi9
+0x129290 ckQBOnNEATO38TBvBdC38UBvAtC38RBfANERM3BH2fjIBgi52fjEBnBHICIAI1H4CEu08TBvCL9D8AEDtPFAbwi/Q/ACA7Tx
+0x1292d8 YG8Yv7TxEF8Iv0PwBAMBOunRE/ABDwi/gPhUIBPwAg8Iv4D4dCAT8AQPBL+A+NQggPjtIBC9
 PATCH
 }
 
@@ -61,5 +89,16 @@ patch_jarvis_dts_decoder() {
 0x11480 PnXGXAMzW0VjRn5189PcRQjQAusMAwAnDPECCx91EPgMAFh1C/EUAIhCBNIAIxNUATCIQvvTjEYsYJTncLWCsAVGkPgmAhiz
 0x114c8 FEYAICKzlfgkIgq7am36se5o7rEBqACQCEYhRk/0gDP/97j+kLEBmYkABdAAIgtGBvgBKwE7+9ECIkv2gDPF6UkyxelFEALg
 0x11510 ACAB4AAkIEYCsHC9
+PATCH
+}
+
+add_jarvis_multichannel_pcm() {
+    apply_dts_hd_delta "$1" "$2" "$HAL_DTS_V250_SHA" "$HAL_DTS_AUTO_SHA" <<'PATCH'
+0x8ca42 mfCH/A==
+0x9fc70 hvBR+w==
+0xb461e cfB2/g==
+0x129150 iAMAAIg=
+0x12930e 1PhIBiFGAuDW+JQBKUYFKBjR0fhoIaqx0vjcMrP1gG8Q0dL4ZDMBKwzR0fgYMgErCNHR+EARAikE2dL4bDOLQgDTBiBwR8j4
+0x129356 bBMBLBTR2PiUAQUoENHY+NwCsPWAbwvR2fgYAgEoB9HZ+EABAigD2YhCAdjI+HBDcEc=
 PATCH
 }

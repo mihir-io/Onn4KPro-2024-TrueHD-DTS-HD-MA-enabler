@@ -29,6 +29,19 @@ set_bypass() {
     return 1
 }
 
+refresh_manual_formats() {
+    local formats mode
+    # AudioService restores its force-use state asynchronously after the
+    # replacement audio policy service has become visible.
+    sleep 6
+    module_enabled || return 0
+    [ "$(settings get global encoded_surround_output)" = 3 ] || return 0
+    formats=$(settings get global encoded_surround_output_enabled_formats) || return 1
+    [ "$formats" != null ] || formats=
+    mode=$(settings get global db_id_droidlogic_audio_digital_mode) || return 1
+    CLASSPATH="$MODDIR/manual.dex" app_process / ManualFormats "$formats" "$mode"
+}
+
 native_auto_loaded() {
     local pid hal_inode decoder_inode
     pid=$(pidof android.hardware.audio.service-droidlogic) || return 1
@@ -45,7 +58,7 @@ native_auto_loaded() {
 
 receiver_ready() {
     if [ "$DEVICE" = SNA ]; then
-        grep -Eq '^(MAT|DTS-HD),' "$HDMI_CAP" 2>/dev/null
+        grep -Eq '^(PCM|MAT|DTS-HD),' "$HDMI_CAP" 2>/dev/null
     else
         grep -q '^DTS-HD,' "$HDMI_CAP" 2>/dev/null &&
             grep -q '^MAT,' "$HDMI_CAP" 2>/dev/null
@@ -116,6 +129,8 @@ if setprop ctl.restart audioserver; then
         if [ -n "$current_pid" ] && [ "$current_pid" != "$previous_pid" ] &&
                 [ "$(service check media.audio_policy)" = 'Service media.audio_policy: found' ]; then
             if [ "$DEVICE" = SNA ] && native_auto_loaded; then
+                configure_dolby_pcm || log_status "Could not enable multichannel Dolby decoding"
+                refresh_manual_formats || log_status "Could not refresh manual HDMI profiles"
                 log_status "Native Auto HAL, DTS-HD packetizer, and HDMI audio policy loaded for SNA"
                 exit 0
             elif [ "$DEVICE" = YOC ] && set_bypass; then
