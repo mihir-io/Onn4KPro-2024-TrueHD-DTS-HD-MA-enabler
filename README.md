@@ -1,8 +1,8 @@
 # TrueHD and DTS-HD MA for onn 4K
 
 One Magisk module for HDMI passthrough on the 2024 onn 4K Pro and the onn 4K Streaming Box. It
-enables the firmware's TrueHD path and adds a DTS-HD direct-output profile. On the Streaming Box,
-it also makes both formats available in Android's surround sound settings and to Android TV apps.
+enables the firmware's TrueHD path, adds a DTS-HD direct-output profile, and advertises both
+formats to Android's surround settings and apps.
 
 ## Supported device and ROM
 
@@ -16,13 +16,13 @@ Magisk session. The module was developed with Magisk 30.7.
 
 The installer also checks where Android resolves its audio policy and whether the file matches the
 tested stock SHA-256. It recognizes the exact DTS-HD overlay installed by the previous split release
-or this module for upgrades. A different device, ROM, or unrecognized policy causes the install
-to abort before enabling the audio changes. The boot scripts repeat the device and ROM checks, so
+or this module for upgrades. On SNA it also checks the original and generated audio library hashes.
+A different device, ROM, or unrecognized audio binary causes the installer to abort. The boot scripts repeat the device and ROM checks, so
 a firmware update can leave the module installed without applying its settings.
 
 ## Install
 
-1. Download `onn-truehd-dtshd-v2.1.0.zip` from [GitHub Releases](../../releases/tag/v2.1.0). The same ZIP supports SNA and YOC.
+1. Build the ZIP below or download a published build from [GitHub Releases](../../releases). The same ZIP supports SNA and YOC.
 2. In **Magisk → Modules → Install from storage**, select the ZIP. Reboot with the onn connected
    to an HDMI receiver or soundbar. The YOC policy loads after the HDMI connection advertises both
    DTS-HD and Dolby MAT. Leave Android's surround format selection on **Auto** for the tested setup.
@@ -40,27 +40,27 @@ DTS-HD companion if present.
 | --- | --- |
 | Sets `ro.vendor.platform.is.aml_truehd_passthrough=true` | Applied in memory on each boot of the supported ROM. |
 | Sets `ro.vendor.platform.is.forceddp=false` | Applied in memory on each boot, allowing the HAL to select other Dolby formats. |
-| Sets the Amlogic HDMI output mode to BYPASS via `hdmi_format=6` | Applied after Android boots and reapplied after the module's audio-service restart. |
-| Adds `AUDIO_FORMAT_DTS_HD` to the HDMI device and surround formats, plus a 5.1/7.1 direct-output profile at 48, 96, and 192 kHz. On YOC, adds `AUDIO_FORMAT_DOLBY_TRUEHD` to the HDMI device and surround formats. | The installer generates a patched copy of the device's stock audio policy. After boot the module waits for a compatible HDMI sink and for playback to be idle, bind-mounts that copy, then restarts Android's audio service once. |
+| Allows the existing Amlogic TrueHD passthrough routine in native Auto on SNA | The patched HAL selects passthrough for raw TrueHD on HDMI when the sink supports Dolby TrueHD or MAT. The original routing handles other formats and unsupported HDMI sinks. Android retains control of its surround setting. |
+| Packs raw DTS-HD into IEC 61937 type IV in native Auto on SNA | Applies to raw DTS-HD with a 48 kHz DTS core on an HDMI-only route when the sink advertises DTS-HD. The firmware handles core DTS, already-packed streams, unsupported sinks, and frame layouts outside the patch. |
+| Sets the Amlogic HDMI output mode to BYPASS via `hdmi_format=6` on YOC | The YOC-only helper applies Bypass once after the module's audio-service restart. Choosing **Never use surround sound** allows PCM. |
+| Adds `AUDIO_FORMAT_DTS_HD` to the HDMI device and surround formats, plus a 5.1/7.1 direct-output profile at 48, 96, and 192 kHz. Adds `AUDIO_FORMAT_DOLBY_TRUEHD` to the HDMI device and surround formats. | The installer generates a patched copy of the device's stock audio policy. After boot the module waits for a compatible HDMI sink and for playback to be idle, bind-mounts that copy, then restarts Android's audio service once. |
 
 The audio policy overlay stays active for the current boot. Reboot after switching to a different HDMI
-audio sink. Changing Android's surround settings can override BYPASS until the next reboot.
-The module stores its files under Magisk's module directory and applies its changes in memory.
-It leaves the original ROM audio policy, device tree and partition contents intact.
+audio sink. On YOC, changing Android's surround settings can override BYPASS until the next reboot.
+Magisk loads the generated files through bind mounts. The installer generates the SNA HAL and
+DTS-HD packetizer from the device's verified stock libraries. Disable the module and reboot to
+reload the stock audio libraries and policy.
 
 Plex stores its **Next Player** preference separately. Set that in Plex under **Settings →
 Player Experience**. Kodi's audio offsets also live in Kodi or its add-ons.
 
 ## 2024 onn 4K Pro (SNA) playback results
 
-- Kodi 21.2 with the Kodi IEC packer passed both TrueHD and DTS-HD MA to the Yamaha RX-V571.
-- In native Plex 2026.24.0, DTS-HD MA reached the same receiver when Plex used 192 kHz IEC 61937.
-  With **Next Player → Off**, the legacy player opened a raw DTS-HD track and the Amlogic HAL
-  sent DTS core. A separate test with the same verified DTS-HD MA frames reproduced the core
-  fallback via raw AudioTrack and produced HDMI DTS-HD via IEC 61937.
-- Setting **Next Player → Off** restored clean playback of a TrueHD source in native Plex.
-  A 7.1 input readout alone does not establish whether Plex sent a TrueHD bitstream or decoded PCM.
-  Kodi's IEC packer is the tested path for both lossless bitstreams.
+- Plex with **Next Player → Off** sent DTS-HD MA and TrueHD 6.1 over HDMI to a Yamaha RX-V571
+  with native Auto selected.
+- Direct AudioTrack checks covered DTS-HD High Resolution, DTS core, DTS-ES, DTS 96/24,
+  and the DTS core fallback through the raw DTS-HD profile.
+- Kodi 21.2 with its IEC packer previously passed both TrueHD and DTS-HD MA to the same receiver.
 
 ## onn 4K Streaming Box (YOC) playback results
 
@@ -77,8 +77,8 @@ froze. See the [Plex TrueHD passthrough issue](https://forums.plex.tv/t/truehd-p
 ## Remove and restore stock audio
 
 In Magisk, **remove or disable** this module and reboot. Android reloads the original audio
-policy and stock vendor properties. The bind mount and the runtime HDMI BYPASS setting expire
-at reboot. There is no partition backup or recovery image to restore.
+policy, audio HAL, and vendor properties. The bind mounts and YOC's runtime HDMI BYPASS setting
+expire at reboot. There is no partition backup or recovery image to restore.
 
 If you upgraded from the split modules, keep the standalone DTS-HD companion disabled or remove
 it as well. Plex and Kodi retain their own app settings.
@@ -94,3 +94,6 @@ With JDK 11 or later, `zip`, and Android SDK Build Tools 34.0.0 installed, run:
 Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` if the SDK is outside `~/Android/Sdk`. The build
 writes the single Magisk ZIP to `build/`. The patched policy is generated on the onn
 from its verified stock policy at install time.
+
+The firmware-specific DTS-HD packetizer source is in [src/dts_hd](src/dts_hd). The build
+uses byte deltas over the verified firmware libraries and does not include the vendor binaries.

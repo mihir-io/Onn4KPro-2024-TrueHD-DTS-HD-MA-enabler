@@ -8,7 +8,60 @@ supported_device ||
     abort "! This module requires an onn 4K Pro (SNA) or onn 4K Streaming Box (YOC)."
 supported_firmware ||
     abort "! The Android and vendor builds must match stock onn URO4.260304.092 (16202347)."
-[ -s "$MODPATH/setparam.dex" ] || abort "! The ZIP is missing the HDMI bypass helper."
+if [ "$DEVICE" = SNA ]; then
+    rm -f "$MODPATH/setparam.dex" || abort "! Could not discard the YOC audio helper."
+    . "$MODPATH/native_auto.sh"
+    . "$MODPATH/dts_hd.sh"
+
+    verify_current_overlay() {
+        [ -f "$2" ] && [ "$(stat -c '%d:%i' "$1")" = "$(stat -c '%d:%i' "$2")" ] ||
+            abort "! An unrecognized vendor audio overlay is active. Reboot before installing."
+    }
+
+    current=$MODULES_DIR/$MODULE_ID
+    patched_hal=$MODPATH/audio.primary.amlogic.so
+    patched_decoder=$MODPATH/libamladecs.so
+    truehd_hal=$MODPATH/.truehd-intermediate.so
+    case "$(policy_hash "$HAL_LIBRARY")" in
+        "$HAL_STOCK_SHA")
+            patch_jarvis_hal "$HAL_LIBRARY" "$truehd_hal" &&
+                add_jarvis_dts_hd_to_hal "$truehd_hal" "$patched_hal" ||
+                abort "! Could not verify the generated native Auto HAL."
+            rm -f "$truehd_hal"
+            ;;
+        "$HAL_AUTO_SHA")
+            verify_current_overlay "$HAL_LIBRARY" "$current/audio.primary.amlogic.so"
+            add_jarvis_dts_hd_to_hal "$HAL_LIBRARY" "$patched_hal" ||
+                abort "! Could not add DTS-HD to the TrueHD HAL."
+            ;;
+        "$HAL_DTS_AUTO_SHA")
+            verify_current_overlay "$HAL_LIBRARY" "$current/audio.primary.amlogic.so"
+            cp "$HAL_LIBRARY" "$patched_hal" || abort "! Could not copy the native Auto HAL."
+            ;;
+        *) abort "! The active audio HAL differs from the tested Jarvis HAL." ;;
+    esac
+
+    case "$(policy_hash "$DTS_DECODER_LIBRARY")" in
+        "$DTS_DECODER_STOCK_SHA")
+            patch_jarvis_dts_decoder "$DTS_DECODER_LIBRARY" "$patched_decoder" ||
+                abort "! Could not verify the generated DTS-HD packetizer."
+            ;;
+        "$DTS_DECODER_AUTO_SHA")
+            verify_current_overlay "$DTS_DECODER_LIBRARY" "$current/libamladecs.so"
+            cp "$DTS_DECODER_LIBRARY" "$patched_decoder" ||
+                abort "! Could not copy the current DTS-HD packetizer."
+            ;;
+        *) abort "! The active DTS decoder differs from the tested Jarvis decoder." ;;
+    esac
+    for file in "$patched_hal" "$patched_decoder"; do
+        set_perm "$file" 0 0 0644 u:object_r:vendor_file:s0 ||
+            abort "! Could not label the native Auto libraries."
+    done
+else
+    [ -s "$MODPATH/setparam.dex" ] || abort "! The YOC install requires the HDMI bypass helper."
+    set_perm "$MODPATH/setparam.dex" 0 0 0644 ||
+        abort "! Could not set permissions for the YOC bypass helper."
+fi
 
 active_hash=$(policy_hash "$POLICY") || abort "! Could not read the stock audio policy."
 case "$active_hash" in
@@ -16,7 +69,7 @@ case "$active_hash" in
         patch_policy > "$MODPATH/audio_policy_configuration.xml" ||
             abort "! Could not prepare the audio policy."
         ;;
-    "$PATCH_SHA")
+    "$PATCH_SHA"|"${PREVIOUS_PATCH_SHA:-}")
         # An upgrade may already have one of our matching policy files mounted.
         active_inode=$(stat -c '%d:%i' "$POLICY") || abort "! Could not identify the active audio policy."
         owned_overlay=false
@@ -24,8 +77,13 @@ case "$active_hash" in
             [ -n "$id" ] || continue
             current=$MODULES_DIR/$id/audio_policy_configuration.xml
             if [ -f "$current" ] && [ "$(stat -c '%d:%i' "$current")" = "$active_inode" ]; then
-                cp "$current" "$MODPATH/audio_policy_configuration.xml" ||
-                    abort "! Could not copy the existing module policy."
+                if [ "$active_hash" = "$PATCH_SHA" ]; then
+                    cp "$current" "$MODPATH/audio_policy_configuration.xml" ||
+                        abort "! Could not copy the existing module policy."
+                else
+                    patch_policy "$current" 1 > "$MODPATH/audio_policy_configuration.xml" ||
+                        abort "! Could not upgrade the existing HDMI audio policy."
+                fi
                 owned_overlay=true
                 break
             fi
@@ -40,7 +98,6 @@ esac
 [ "$(policy_hash "$MODPATH/audio_policy_configuration.xml")" = "$PATCH_SHA" ] ||
     abort "! The generated audio policy differs from the tested policy for $DEVICE."
 
-set_perm "$MODPATH/setparam.dex" 0 0 0644 || abort "! Could not set permissions for the bypass helper."
 set_perm "$MODPATH/audio_policy_configuration.xml" 0 0 0644 u:object_r:vendor_configs_file:s0 ||
     abort "! Could not label the HDMI audio policy."
 
@@ -54,4 +111,5 @@ if [ -n "$LEGACY_ID" ]; then
         fi
     done
 fi
-ui_print "- TrueHD and the DTS-HD direct profile will apply after reboot"
+ui_print "- The lossless HDMI profiles will apply after reboot"
+[ "$DEVICE" != SNA ] || ui_print "- TrueHD and DTS-HD in native Auto will apply after reboot"

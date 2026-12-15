@@ -1,6 +1,6 @@
 id=onn-truehd-sna
 name=onn 4K TrueHD and DTS-HD MA
-version=v2.1.0
-versionCode=3
+version=v2.4.1
+versionCode=7
 author=onn-truehd contributors
-description=Enables the lossless HDMI audio profiles on onn SNA and YOC with tested stock firmware URO4.260304.092.
+description=Enables lossless HDMI profiles on SNA and YOC, including raw TrueHD and DTS-HD in native Auto on SNA firmware URO4.260304.092.

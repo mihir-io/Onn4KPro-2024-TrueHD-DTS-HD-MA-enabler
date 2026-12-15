@@ -5,7 +5,11 @@ if [ "${1:-}" != global ]; then
 fi
 
 . "$MODDIR/policy.sh"
+. "$MODDIR/native_auto.sh"
+. "$MODDIR/dts_hd.sh"
 PATCHED=$MODDIR/audio_policy_configuration.xml
+PATCHED_HAL=$MODDIR/audio.primary.amlogic.so
+PATCHED_DECODER=$MODDIR/libamladecs.so
 
 log_status() {
     log -t onn-truehd-sna "$*"
@@ -16,6 +20,8 @@ module_enabled() {
 }
 
 set_bypass() {
+    # Android's Never use surround setting explicitly requests PCM.
+    [ "$(settings get global encoded_surround_output)" != 1 ] || return 0
     state=$(CLASSPATH="$MODDIR/setparam.dex" app_process / SetParam hdmi_format=6 2>/dev/null)
     case "$state" in
         *'digital_output_format=bypass'*) return 0 ;;
@@ -23,9 +29,27 @@ set_bypass() {
     return 1
 }
 
+native_auto_loaded() {
+    local pid hal_inode decoder_inode
+    pid=$(pidof android.hardware.audio.service-droidlogic) || return 1
+    [ -n "$pid" ] || return 1
+    hal_inode=$(stat -c '%i' "$PATCHED_HAL") || return 1
+    decoder_inode=$(stat -c '%i' "$PATCHED_DECODER") || return 1
+    awk -v hal="$HAL_LIBRARY" -v decoder="$DTS_DECODER_LIBRARY" \
+        -v hal_inode="$hal_inode" -v decoder_inode="$decoder_inode" '
+        $5 == hal_inode && $6 == hal { hal_found = 1 }
+        $5 == decoder_inode && $6 == decoder { decoder_found = 1 }
+        END { exit !(hal_found && decoder_found) }
+    ' "/proc/$pid/maps"
+}
+
 receiver_ready() {
-    grep -q '^DTS-HD,' "$HDMI_CAP" 2>/dev/null || return 1
-    [ "$DEVICE" = SNA ] || grep -q '^MAT,' "$HDMI_CAP" 2>/dev/null
+    if [ "$DEVICE" = SNA ]; then
+        grep -Eq '^(MAT|DTS-HD),' "$HDMI_CAP" 2>/dev/null
+    else
+        grep -q '^DTS-HD,' "$HDMI_CAP" 2>/dev/null &&
+            grep -q '^MAT,' "$HDMI_CAP" 2>/dev/null
+    fi
 }
 
 if ! supported_device || ! supported_firmware ||
@@ -37,11 +61,13 @@ fi
 
 while module_enabled && [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 3; done
 module_enabled || exit 0
-if [ "$DEVICE" = SNA ]; then
-    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-        set_bypass && break
-        sleep 1
-    done
+if [ "$DEVICE" = SNA ] &&
+        { [ "$(policy_hash "$HAL_LIBRARY")" != "$HAL_STOCK_SHA" ] ||
+          [ "$(policy_hash "$PATCHED_HAL")" != "$HAL_DTS_AUTO_SHA" ] ||
+          [ "$(policy_hash "$DTS_DECODER_LIBRARY")" != "$DTS_DECODER_STOCK_SHA" ] ||
+          [ "$(policy_hash "$PATCHED_DECODER")" != "$DTS_DECODER_AUTO_SHA" ]; }; then
+    log_status "Skipping native Auto because a stock or patched audio library differs"
+    exit 0
 fi
 
 # Wait for the receiver and for playback to stop before restarting audio.
@@ -67,21 +93,44 @@ if ! chcon u:object_r:vendor_configs_file:s0 "$PATCHED" || ! mount -o bind "$PAT
     exit 1
 fi
 
+if [ "$DEVICE" = SNA ]; then
+    if ! chcon u:object_r:vendor_file:s0 "$PATCHED_DECODER" ||
+            ! mount -o bind "$PATCHED_DECODER" "$DTS_DECODER_LIBRARY"; then
+        log_status "Unable to mount the DTS-HD packetizer"
+        umount -l "$POLICY"
+        exit 1
+    fi
+    if ! chcon u:object_r:vendor_file:s0 "$PATCHED_HAL" ||
+            ! mount -o bind "$PATCHED_HAL" "$HAL_LIBRARY"; then
+        log_status "Unable to mount the native Auto HAL"
+        umount -l "$DTS_DECODER_LIBRARY"
+        umount -l "$POLICY"
+        exit 1
+    fi
+fi
+
 if setprop ctl.restart audioserver; then
     for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
         sleep 1
         current_pid=$(pidof audioserver)
         if [ -n "$current_pid" ] && [ "$current_pid" != "$previous_pid" ] &&
-                [ "$(service check media.audio_policy)" = 'Service media.audio_policy: found' ] &&
-                set_bypass; then
-            log_status "HDMI audio policy mounted for $DEVICE and BYPASS restored"
-            exit 0
+                [ "$(service check media.audio_policy)" = 'Service media.audio_policy: found' ]; then
+            if [ "$DEVICE" = SNA ] && native_auto_loaded; then
+                log_status "Native Auto HAL, DTS-HD packetizer, and HDMI audio policy loaded for SNA"
+                exit 0
+            elif [ "$DEVICE" = YOC ] && set_bypass; then
+                log_status "HDMI audio policy mounted and BYPASS restored for YOC"
+                exit 0
+            fi
         fi
     done
 fi
 
-log_status "Audio restart or HDMI BYPASS failed; restoring the stock audio policy"
-if umount "$POLICY"; then
-    setprop ctl.restart audioserver
+log_status "Audio initialization failed; restoring the stock audio files"
+if [ "$DEVICE" = SNA ]; then
+    umount -l "$HAL_LIBRARY"
+    umount -l "$DTS_DECODER_LIBRARY"
 fi
+umount -l "$POLICY"
+setprop ctl.restart audioserver
 exit 1
