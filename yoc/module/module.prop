@@ -1,0 +1,6 @@
+id=onn-truehd-sna
+name=onn 4K YOC TrueHD and DTS-HD MA (native Auto)
+version=v2.6.1-yoc.3
+versionCode=12
+author=onn-truehd contributors
+description=YOC only. Native Auto with 48 kHz TrueHD MAT framing, DTS-HD MA, negotiated HDMI profiles and multichannel PCM on URO4.260304.092. Passthrough is a separate optional module.

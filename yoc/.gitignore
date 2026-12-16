@@ -1,0 +1,17 @@
+/build/
+__pycache__/
+*.pyc
+*.apk
+*.dex
+*.zip
+*.so
+*.o
+*.elf
+*.thd
+*.spdif
+*.p12
+*.jks
+*.keystore
+*.dpapi
+*.exe
+*.pdb
