@@ -186,3 +186,8 @@ hashes to the installer targets. Keep firmware copies outside the repository.
 Run `sh tests/manual_formats.sh` with a JDK to check the SNA startup helper
 against a simulated audio service. For ARM emulation, follow the
 [build and test instructions](src/dts_hd/README.md#testing-hdmi-negotiation).
+
+## Credits
+
+[kushmint/ONN4k-Lossless-Audio](https://github.com/kushmint/ONN4k-Lossless-Audio)
+provided the starting point for this module.
